@@ -258,15 +258,30 @@ def choose_entrance(floorplan):
     return random.choice(candidates) if candidates else None
 
 
-def _has_door_passage(floorplan, x, z):
-    left = _cell_or_wall(floorplan, x - 1, z)
-    right = _cell_or_wall(floorplan, x + 1, z)
-    north = _cell_or_wall(floorplan, x, z - 1)
-    south = _cell_or_wall(floorplan, x, z + 1)
-    wall = floorplan.WALL
-    return (is_room(left) and is_room(right) and north == south == wall) or (
-        is_room(north) and is_room(south) and left == right == wall
+def _door_flanks(x, z, axis):
+    dx, dz = axis
+    return ((x - dz, z - dx), (x + dz, z + dx))
+
+
+def _opens_into(floorplan, position, axis):
+    cell = _cell_or_wall(floorplan, *position)
+    return is_room(cell) or (
+        cell == floorplan.DOOR and floorplan.door_axes.get(position) == axis
     )
+
+
+def _has_door_passage(floorplan, x, z):
+    recorded = floorplan.door_axes.get((x, z))
+    axes = (recorded,) if recorded is not None else ((1, 0), (0, 1))
+    for axis in axes:
+        dx, dz = axis
+        ends = ((x - dx, z - dz), (x + dx, z + dz))
+        if all(
+            _cell_or_wall(floorplan, *side) == floorplan.WALL
+            for side in _door_flanks(x, z, axis)
+        ) and all(_opens_into(floorplan, end, axis) for end in ends):
+            return True
+    return False
 
 
 def all_reachable(floorplan, start):
@@ -378,8 +393,9 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
     # Start with one door per room pair.
     for room_pair, placements in grouped_candidates.items():
         print("room_pair:", room_pair, "placements:", placements)
-        (x, z), _, _ = random.choice(placements)
-        floorplan.set_cell(x, z, floorplan.DOOR)
+        candidate = random.choice(placements)
+        (x, z), _, _ = candidate
+        floorplan.set_door(x, z, _candidate_axis(floorplan, candidate))
 
     # Final check of all doors and add walls if necessary
     for x in range(floorplan.width):
@@ -426,25 +442,53 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
     return True
 
 
-def _try_extra_door(floorplan, candidate, entrance_cell):
+def _candidate_axis(floorplan, candidate):
     (x, z), room_a, room_b = candidate
-    crosses_x = (
+    if (
         _cell_or_wall(floorplan, x - 1, z) == room_a
         and _cell_or_wall(floorplan, x + 1, z) == room_b
-    )
-    flanks = ((x, z - 1), (x, z + 1)) if crosses_x else ((x - 1, z), (x + 1, z))
+    ):
+        return (1, 0)
+    return (0, 1)
 
-    saved_cells = []
-    for flank_x, flank_z in flanks:
-        cell = _cell_or_wall(floorplan, flank_x, flank_z)
-        if cell == floorplan.DOOR:
+
+def _door_pair_candidates(floorplan):
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
+            if floorplan.get_cell(x, z) != floorplan.WALL:
+                continue
+            for dx, dz in ((1, 0), (0, 1)):
+                next_cell = (x + dx, z + dz)
+                before = _cell_or_wall(floorplan, x - dx, z - dz)
+                after = _cell_or_wall(floorplan, x + 2 * dx, z + 2 * dz)
+                if (
+                    _cell_or_wall(floorplan, *next_cell) == floorplan.WALL
+                    and is_room(before)
+                    and is_room(after)
+                    and before != after
+                ):
+                    yield ((x, z), next_cell), (dx, dz)
+
+
+def _try_door_opening(floorplan, door_cells, axis, entrance_cell):
+    saved_flanks = []
+    for x, z in door_cells:
+        if floorplan.get_cell(x, z) != floorplan.WALL:
             return False
-        if cell != floorplan.WALL:
-            saved_cells.append((flank_x, flank_z, cell))
+        frame = [
+            (fx, fz, _cell_or_wall(floorplan, fx, fz))
+            for fx, fz in _door_flanks(x, z, axis)
+        ]
+        if not any(cell == floorplan.WALL for _, _, cell in frame):
+            return False
+        if any(cell == floorplan.DOOR for _, _, cell in frame):
+            return False
+        saved_flanks.extend(entry for entry in frame if entry[2] != floorplan.WALL)
 
-    floorplan.set_cell(x, z, floorplan.DOOR)
-    for flank_x, flank_z, _ in saved_cells:
-        floorplan.set_cell(flank_x, flank_z, floorplan.WALL)
+    for x, z in door_cells:
+        floorplan.set_door(x, z, axis)
+    for fx, fz, _ in saved_flanks:
+        floorplan.set_cell(fx, fz, floorplan.WALL)
 
     if (
         is_room(floorplan.get_cell(*entrance_cell))
@@ -452,19 +496,24 @@ def _try_extra_door(floorplan, candidate, entrance_cell):
     ):
         return True
 
-    floorplan.set_cell(x, z, floorplan.WALL)
-    for flank_x, flank_z, previous in saved_cells:
-        floorplan.set_cell(flank_x, flank_z, previous)
+    for x, z in door_cells:
+        floorplan.set_cell(x, z, floorplan.WALL)
+    for fx, fz, value in saved_flanks:
+        floorplan.set_cell(fx, fz, value)
     return False
 
 
 def add_extra_doors(floorplan, entrance_cell):
-    """Try straight room-to-room openings on a connected floorplan."""
+    """Add single doors and aligned door pairs to a connected floorplan."""
     while True:
-        candidates = get_door_candidates(floorplan)
+        candidates = [
+            ((candidate[0],), _candidate_axis(floorplan, candidate))
+            for candidate in get_door_candidates(floorplan)
+        ]
+        candidates.extend(_door_pair_candidates(floorplan))
         random.shuffle(candidates)
-        for candidate in candidates:
-            if _try_extra_door(floorplan, candidate, entrance_cell):
+        for door_cells, axis in candidates:
+            if _try_door_opening(floorplan, door_cells, axis, entrance_cell):
                 break
         else:
             return

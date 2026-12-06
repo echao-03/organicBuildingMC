@@ -4,6 +4,10 @@ from models import Building, Floorplan, WallColumn
 def _door_facing(building: Building, x: int, z: int) -> str:
     """Face across the wall; ambiguous layouts default to north."""
 
+    axis = building.floorplan.door_axes.get((x, z))
+    if axis is not None:
+        return "east" if axis == (1, 0) else "north"
+
     def is_wall(nx: int, nz: int) -> bool:
         if (nx, nz) in building.wall_columns:
             return True
