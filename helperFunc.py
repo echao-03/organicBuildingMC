@@ -375,25 +375,11 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
     if not grouped_candidates:
         return False
 
-    # Initial door placements, makes sure that every rooms are connected once
+    # Start with one door per room pair.
     for room_pair, placements in grouped_candidates.items():
         print("room_pair:", room_pair, "placements:", placements)
-        coordinates, room_a, room_b = random.choice(placements)
-        x, z = coordinates
+        (x, z), _, _ = random.choice(placements)
         floorplan.set_cell(x, z, floorplan.DOOR)
-        grouped_candidates[room_pair].remove((coordinates, room_a, room_b))
-
-    # Add extra doors and randomly choose any from grouped_candidates
-
-    doorExtras = random.randint(1, totalRooms - 1)
-    for _ in range(doorExtras):
-        room_pair, placements = random.choice(list(grouped_candidates.items()))
-        if len(placements) == 0:
-            continue
-        coordinates, room_a, room_b = random.choice(placements)
-        x, z = coordinates
-        floorplan.set_cell(x, z, floorplan.DOOR)
-        grouped_candidates[room_pair].remove((coordinates, room_a, room_b))
 
     # Final check of all doors and add walls if necessary
     for x in range(floorplan.width):
@@ -438,3 +424,47 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
                         _put_wall(floorplan, x - 1, z)
 
     return True
+
+
+def _try_extra_door(floorplan, candidate, entrance_cell):
+    (x, z), room_a, room_b = candidate
+    crosses_x = (
+        _cell_or_wall(floorplan, x - 1, z) == room_a
+        and _cell_or_wall(floorplan, x + 1, z) == room_b
+    )
+    flanks = ((x, z - 1), (x, z + 1)) if crosses_x else ((x - 1, z), (x + 1, z))
+
+    saved_cells = []
+    for flank_x, flank_z in flanks:
+        cell = _cell_or_wall(floorplan, flank_x, flank_z)
+        if cell == floorplan.DOOR:
+            return False
+        if cell != floorplan.WALL:
+            saved_cells.append((flank_x, flank_z, cell))
+
+    floorplan.set_cell(x, z, floorplan.DOOR)
+    for flank_x, flank_z, _ in saved_cells:
+        floorplan.set_cell(flank_x, flank_z, floorplan.WALL)
+
+    if (
+        is_room(floorplan.get_cell(*entrance_cell))
+        and all_reachable(floorplan, entrance_cell)
+    ):
+        return True
+
+    floorplan.set_cell(x, z, floorplan.WALL)
+    for flank_x, flank_z, previous in saved_cells:
+        floorplan.set_cell(flank_x, flank_z, previous)
+    return False
+
+
+def add_extra_doors(floorplan, entrance_cell):
+    """Try straight room-to-room openings on a connected floorplan."""
+    while True:
+        candidates = get_door_candidates(floorplan)
+        random.shuffle(candidates)
+        for candidate in candidates:
+            if _try_extra_door(floorplan, candidate, entrance_cell):
+                break
+        else:
+            return

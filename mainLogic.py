@@ -10,6 +10,7 @@ from helperFunc import (
     internDoorPlacement,
     choose_entrance,
     all_reachable,
+    add_extra_doors,
     externWallPlacements,
 )
 from models import Building
@@ -67,6 +68,7 @@ def main(args=None):
         if entrance is None or not all_reachable(floorplan, entrance[0]):
             continue
 
+        add_extra_doors(floorplan, entrance[0])
         building.external_door = entrance
         externWallPlacements(building)
         break
