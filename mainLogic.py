@@ -53,12 +53,12 @@ def main(args=None):
 
     building = Building(origin, options.width, options.length, options.height)
     totalRooms = round((options.length * options.width) ** (1 / 3))
-    initPlacement(building.floorplan, totalRooms)
+    placed_rooms = initPlacement(building.floorplan, totalRooms)
     growRooms(building.floorplan, showGrowth=options.debug)
 
     internWallPlacement(building.floorplan)
 
-    internDoorPlacement(building.floorplan, totalRooms)
+    internDoorPlacement(building.floorplan, placed_rooms)
     externWallPlacements(building)
 
     if options.debug:

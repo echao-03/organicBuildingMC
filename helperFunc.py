@@ -44,98 +44,28 @@ def hasRoomConflict(floorplan: "Floorplan", roomBlocks: list[tuple[int, int]]) -
     return False
 
 
-def chooseRoomSeed(
-    availableRooms: list[list[tuple[int, int]]],
-    placedOrigins: list[tuple[int, int]],
-) -> list[tuple[int, int]]:
-    if not availableRooms:
-        raise ValueError("Not enough room for non-overlapping 2x2 rooms")
-
-    if not placedOrigins:
-        return random.choice(availableRooms)
-
-    def distanceToNearestRoom(candidates: list[tuple[int, int]]) -> int:
-        x, z = candidates[0]
-        return min(
-            (x - placedX) ** 2 + (z - placedZ) ** 2
-            for placedX, placedZ in placedOrigins
-        )
-
-    distances = [distanceToNearestRoom(candidates) for candidates in availableRooms]
-    bestDistance = max(distances)
-
-    bestCandidates = [
-        candidate
-        for candidate, distance in zip(availableRooms, distances)
-        if distance == bestDistance
-    ]
-
-    return random.choice(bestCandidates)
-
-
-def initPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
-    """Place initial 2x2 room seeds along a floorplan's perimeter in place.
-
-    Room IDs run from 0 to totalRooms - 1; call before adding other rooms.
-    If space runs out, raise ValueError and leave already placed seeds intact.
-    """
+def initPlacement(floorplan: "Floorplan", totalRooms: int) -> int:
     if totalRooms <= 0:
-        return
-
-    length = floorplan.length
-    width = floorplan.width
-    if length < 2 or width < 2:
+        return 0
+    if floorplan.width < 2 or floorplan.length < 2:
         raise ValueError("The foundation must be at least 2x2 blocks")
 
-    placedOrigins: list[tuple[int, int]] = []
+    placed_rooms = 0
+    for _ in range(totalRooms):
+        for _ in range(100):
+            x = random.randrange(floorplan.width - 1)
+            z = random.randrange(floorplan.length - 1)
+            blocks = [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
 
-    for i in range(totalRooms):
-        availableRooms = []
+            if hasRoomConflict(floorplan, blocks):
+                continue
 
-        for side in ("top", "bottom"):
-            for offset in range(width - 1):
-                originX = offset
-                if side == "top":
-                    originZ = 0
-                else:
-                    originZ = length - 2
-                roomBlocks = [
-                    (originX, originZ),
-                    (originX + 1, originZ),
-                    (originX, originZ + 1),
-                    (originX + 1, originZ + 1),
-                ]
-                if roomBlocks not in availableRooms and not hasRoomConflict(
-                    floorplan, roomBlocks
-                ):
-                    availableRooms.append(roomBlocks)
-
-        for side in ("left", "right"):
-            for offset in range(length - 1):
-                if side == "left":
-                    originX = 0
-                else:
-                    originX = width - 2
-                originZ = offset
-                roomBlocks = [
-                    (originX, originZ),
-                    (originX + 1, originZ),
-                    (originX, originZ + 1),
-                    (originX + 1, originZ + 1),
-                ]
-                if roomBlocks not in availableRooms and not hasRoomConflict(
-                    floorplan, roomBlocks
-                ):
-                    availableRooms.append(roomBlocks)
-
-        if not availableRooms:
+            for room_x, room_z in blocks:
+                floorplan.set_cell(room_x, room_z, placed_rooms)
+            placed_rooms += 1
             break
 
-        roomBlocks = chooseRoomSeed(availableRooms, placedOrigins)
-        for x, z in roomBlocks:
-            floorplan.set_cell(x, z, i)
-
-        placedOrigins.append(roomBlocks[0])
+    return placed_rooms
 
 
 def getGrowthCandidates(
@@ -366,7 +296,6 @@ def get_door_candidates(floorplan: "Floorplan"):
                 and any(value == floorplan.WALL for value in side_walls)
             ):
                 candidates.append(((x, z), above, below))
-                
 
             # # Door dividing rooms diagonally: northwest/southeast.
             # northwest = floorplan.get_cell(x - 1, z - 1)
@@ -429,7 +358,6 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
     # Final check of all doors and add walls if necessary
     for x in range(1, floorplan.width - 1):
         for z in range(1, floorplan.length - 1):
-
             if floorplan.get_cell(x, z) == floorplan.DOOR:
                 left = floorplan.get_cell(x - 1, z)
                 right = floorplan.get_cell(x + 1, z)
@@ -459,7 +387,6 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
                     and isinstance(below, int)
                     and below >= 0
                 ):
-
                     if isinstance(left, int) and (
                         left == floorplan.WALL or left == floorplan.DOOR
                     ):

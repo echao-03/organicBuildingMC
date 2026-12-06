@@ -15,8 +15,7 @@ class Floorplan:
         self.width = width
         self.length = length
         self.cells: list[list[int | None]] = [
-            [self.UNASSIGNED for _ in range(length)]
-            for _ in range(width)
+            [self.UNASSIGNED for _ in range(length)] for _ in range(width)
         ]
 
     def _check_coordinates(self, x: int, z: int) -> None:
@@ -39,11 +38,15 @@ class Floorplan:
     def pretty_print(self) -> None:
         """Print the floorplan with X increasing rightward and Z downward."""
         symbols: dict[int | None, str] = {
-            self.UNASSIGNED: ".", self.WALL: "#", self.DOOR: "D"
+            self.UNASSIGNED: ".",
+            self.WALL: "#",
+            self.DOOR: "D",
         }
         rows = [
-            [symbols.get(self.cells[x][z], str(self.cells[x][z]))
-             for x in range(self.width)]
+            [
+                symbols.get(self.cells[x][z], str(self.cells[x][z]))
+                for x in range(self.width)
+            ]
             for z in range(self.length)
         ]
         cell_width = max(len(symbol) for row in rows for symbol in row)
