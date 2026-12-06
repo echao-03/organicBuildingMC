@@ -1,7 +1,7 @@
 """Generate room seeds, then render them in Minecraft or locally."""
 
 import argparse
-import math
+import random
 
 from helperFunc import (
     initPlacement,
@@ -12,6 +12,7 @@ from helperFunc import (
     all_reachable,
     add_extra_doors,
     externWallPlacements,
+    is_room,
 )
 from models import Building
 from rendering import (
@@ -26,6 +27,8 @@ def main(args=None):
     parser.add_argument("length", type=int)
     parser.add_argument("width", type=int)
     parser.add_argument("--height", type=int, default=4)
+    parser.add_argument("--seed", type=int, help="Seed the random generator")
+    parser.add_argument("--rooms", type=int, help="Require exactly this many rooms")
     parser.add_argument(
         "--debug", action="store_true", help="Print locally without Minecraft"
     )
@@ -39,6 +42,11 @@ def main(args=None):
         options.debug = True
     if options.length < 2 or options.width < 2 or options.height < 1:
         parser.error("Length and width must be at least 2; height must be positive")
+    if options.rooms is not None:
+        if options.rooms < 1:
+            parser.error("--rooms must be at least 1")
+        if options.rooms * 4 > options.length * options.width:
+            parser.error("--rooms exceeds the space available for 2x2 seeds")
 
     if options.debug:
         origin = (0, 0, 0)
@@ -53,11 +61,20 @@ def main(args=None):
         x, y, z = target.position if hasattr(target, "position") else target[0]
         origin = (x - options.width // 2, y + 2, z - options.length // 2)
 
-    totalRooms = round((options.length * options.width) ** (1 / 3))
+    if options.seed is not None:
+        random.seed(options.seed)
+
+    target_rooms = options.rooms
+    if target_rooms is None:
+        target_rooms = round((options.length * options.width) ** (1 / 3))
+
     for _ in range(20):
         building = Building(origin, options.width, options.length, options.height)
         floorplan = building.floorplan
-        placed_rooms = initPlacement(floorplan, totalRooms)
+        placed_rooms = initPlacement(floorplan, target_rooms)
+        if options.rooms is not None and placed_rooms != target_rooms:
+            continue
+
         growRooms(floorplan, showGrowth=options.debug)
         internWallPlacement(floorplan)
 
@@ -69,10 +86,22 @@ def main(args=None):
             continue
 
         add_extra_doors(floorplan, entrance[0])
+        if options.rooms is not None:
+            room_ids = {
+                cell for column in floorplan.cells for cell in column if is_room(cell)
+            }
+            if len(room_ids) != target_rooms:
+                continue
+
         building.external_door = entrance
         externWallPlacements(building)
         break
     else:
+        if options.rooms is not None:
+            parser.error(
+                f"Could not generate a connected floorplan with {target_rooms} rooms "
+                "after 20 attempts"
+            )
         parser.error("Could not generate a connected floorplan after 20 attempts")
 
     if options.debug:
