@@ -1,3 +1,4 @@
+from math import floor
 import random
 from types import CellType
 from typing import TYPE_CHECKING
@@ -44,98 +45,28 @@ def hasRoomConflict(floorplan: "Floorplan", roomBlocks: list[tuple[int, int]]) -
     return False
 
 
-def chooseRoomSeed(
-    availableRooms: list[list[tuple[int, int]]],
-    placedOrigins: list[tuple[int, int]],
-) -> list[tuple[int, int]]:
-    if not availableRooms:
-        raise ValueError("Not enough room for non-overlapping 2x2 rooms")
-
-    if not placedOrigins:
-        return random.choice(availableRooms)
-
-    def distanceToNearestRoom(candidates: list[tuple[int, int]]) -> int:
-        x, z = candidates[0]
-        return min(
-            (x - placedX) ** 2 + (z - placedZ) ** 2
-            for placedX, placedZ in placedOrigins
-        )
-
-    distances = [distanceToNearestRoom(candidates) for candidates in availableRooms]
-    bestDistance = max(distances)
-
-    bestCandidates = [
-        candidate
-        for candidate, distance in zip(availableRooms, distances)
-        if distance == bestDistance
-    ]
-
-    return random.choice(bestCandidates)
-
-
-def initPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
-    """Place initial 2x2 room seeds along a floorplan's perimeter in place.
-
-    Room IDs run from 0 to totalRooms - 1; call before adding other rooms.
-    If space runs out, raise ValueError and leave already placed seeds intact.
-    """
+def initPlacement(floorplan: "Floorplan", totalRooms: int) -> int:
     if totalRooms <= 0:
-        return
-
-    length = floorplan.length
-    width = floorplan.width
-    if length < 2 or width < 2:
+        return 0
+    if floorplan.width < 2 or floorplan.length < 2:
         raise ValueError("The foundation must be at least 2x2 blocks")
 
-    placedOrigins: list[tuple[int, int]] = []
+    placed_rooms = 0
+    for _ in range(totalRooms):
+        for _ in range(100):
+            x = random.randrange(floorplan.width - 1)
+            z = random.randrange(floorplan.length - 1)
+            blocks = [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)]
 
-    for i in range(totalRooms):
-        availableRooms = []
+            if hasRoomConflict(floorplan, blocks):
+                continue
 
-        for side in ("top", "bottom"):
-            for offset in range(width - 1):
-                originX = offset
-                if side == "top":
-                    originZ = 0
-                else:
-                    originZ = length - 2
-                roomBlocks = [
-                    (originX, originZ),
-                    (originX + 1, originZ),
-                    (originX, originZ + 1),
-                    (originX + 1, originZ + 1),
-                ]
-                if roomBlocks not in availableRooms and not hasRoomConflict(
-                    floorplan, roomBlocks
-                ):
-                    availableRooms.append(roomBlocks)
-
-        for side in ("left", "right"):
-            for offset in range(length - 1):
-                if side == "left":
-                    originX = 0
-                else:
-                    originX = width - 2
-                originZ = offset
-                roomBlocks = [
-                    (originX, originZ),
-                    (originX + 1, originZ),
-                    (originX, originZ + 1),
-                    (originX + 1, originZ + 1),
-                ]
-                if roomBlocks not in availableRooms and not hasRoomConflict(
-                    floorplan, roomBlocks
-                ):
-                    availableRooms.append(roomBlocks)
-
-        if not availableRooms:
+            for room_x, room_z in blocks:
+                floorplan.set_cell(room_x, room_z, placed_rooms)
+            placed_rooms += 1
             break
 
-        roomBlocks = chooseRoomSeed(availableRooms, placedOrigins)
-        for x, z in roomBlocks:
-            floorplan.set_cell(x, z, i)
-
-        placedOrigins.append(roomBlocks[0])
+    return placed_rooms
 
 
 def getGrowthCandidates(
@@ -296,47 +227,99 @@ def externWallPlacements(building: "Building") -> None:
     for offset, column in enumerate(east_wall):
         building.wall_columns[(width, offset)] = column
 
-    # If door is already implemented, then continue
-    if building.external_door is not None:
-        inside, outside = building.external_door
-    # Randomly choose which side to install a door
-    else:
-        side, offset = random.choice(
-            [("north", x) for x in range(width)]
-            + [("south", x) for x in range(width)]
-            + [("west", z) for z in range(length)]
-            + [("east", z) for z in range(length)]
-        )
-        if side == "north":
-            inside, outside = (offset, 0), (offset, -1)
-        elif side == "south":
-            inside, outside = (offset, length - 1), (offset, length)
-        elif side == "west":
-            inside, outside = (0, offset), (-1, offset)
-        else:
-            inside, outside = (width - 1, offset), (width, offset)
-
-    building.external_door = (inside, outside)
+    if building.external_door is None:
+        building.external_door = choose_entrance(building.floorplan)
 
 
 def is_room(value) -> bool:
     return isinstance(value, int) and value >= 0
 
 
+def _cell_or_wall(floorplan, x, z):
+    if 0 <= x < floorplan.width and 0 <= z < floorplan.length:
+        return floorplan.get_cell(x, z)
+    return floorplan.WALL
+
+
+def _put_wall(floorplan, x, z):
+    if _cell_or_wall(floorplan, x, z) != floorplan.WALL:
+        floorplan.set_cell(x, z, floorplan.WALL)
+
+
+def choose_entrance(floorplan):
+    width, length = floorplan.width, floorplan.length
+    pairs = (
+        [((x, 0), (x, -1)) for x in range(width)]
+        + [((x, length - 1), (x, length)) for x in range(width)]
+        + [((0, z), (-1, z)) for z in range(length)]
+        + [((width - 1, z), (width, z)) for z in range(length)]
+    )
+    candidates = [pair for pair in pairs if is_room(floorplan.get_cell(*pair[0]))]
+    return random.choice(candidates) if candidates else None
+
+
+def _door_flanks(x, z, axis):
+    dx, dz = axis
+    return ((x - dz, z - dx), (x + dz, z + dx))
+
+
+def _opens_into(floorplan, position, axis):
+    cell = _cell_or_wall(floorplan, *position)
+    return is_room(cell) or (
+        cell == floorplan.DOOR and floorplan.door_axes.get(position) == axis
+    )
+
+
+def _has_door_passage(floorplan, x, z):
+    recorded = floorplan.door_axes.get((x, z))
+    axes = (recorded,) if recorded is not None else ((1, 0), (0, 1))
+    for axis in axes:
+        dx, dz = axis
+        ends = ((x - dx, z - dz), (x + dx, z + dz))
+        if all(
+            _cell_or_wall(floorplan, *side) == floorplan.WALL
+            for side in _door_flanks(x, z, axis)
+        ) and all(_opens_into(floorplan, end, axis) for end in ends):
+            return True
+    return False
+
+
+def all_reachable(floorplan, start):
+    walkable = set()
+    for x, column in enumerate(floorplan.cells):
+        for z, cell in enumerate(column):
+            if cell == floorplan.DOOR and not _has_door_passage(floorplan, x, z):
+                return False
+            if is_room(cell) or cell == floorplan.DOOR:
+                walkable.add((x, z))
+
+    if start not in walkable:
+        return False
+
+    seen = {start}
+    pending = [start]
+    while pending:
+        x, z = pending.pop()
+        for neighbor in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+            if neighbor in walkable and neighbor not in seen:
+                seen.add(neighbor)
+                pending.append(neighbor)
+    return seen == walkable
+
+
 def get_door_candidates(floorplan: "Floorplan"):
     candidates = []
 
-    for x in range(1, floorplan.width - 1):
-        for z in range(1, floorplan.length - 1):
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
             if floorplan.get_cell(x, z) != floorplan.WALL:
                 continue
 
-            # Door dividing rooms left/right.
-            left = floorplan.get_cell(x - 1, z)
-            right = floorplan.get_cell(x + 1, z)
+            left = _cell_or_wall(floorplan, x - 1, z)
+            right = _cell_or_wall(floorplan, x + 1, z)
             side_walls = (
-                floorplan.get_cell(x, z - 1),
-                floorplan.get_cell(x, z + 1),
+                _cell_or_wall(floorplan, x, z - 1),
+                _cell_or_wall(floorplan, x, z + 1),
             )
 
             if (
@@ -350,11 +333,11 @@ def get_door_candidates(floorplan: "Floorplan"):
                 candidates.append(((x, z), left, right))
 
             # Door dividing rooms up/down.
-            above = floorplan.get_cell(x, z - 1)
-            below = floorplan.get_cell(x, z + 1)
+            above = _cell_or_wall(floorplan, x, z - 1)
+            below = _cell_or_wall(floorplan, x, z + 1)
             side_walls = (
-                floorplan.get_cell(x - 1, z),
-                floorplan.get_cell(x + 1, z),
+                _cell_or_wall(floorplan, x - 1, z),
+                _cell_or_wall(floorplan, x + 1, z),
             )
 
             if (
@@ -366,7 +349,6 @@ def get_door_candidates(floorplan: "Floorplan"):
                 and any(value == floorplan.WALL for value in side_walls)
             ):
                 candidates.append(((x, z), above, below))
-                
 
             # # Door dividing rooms diagonally: northwest/southeast.
             # northwest = floorplan.get_cell(x - 1, z - 1)
@@ -399,42 +381,30 @@ def group_door_candidates(floorplan: "Floorplan"):
     return grouped
 
 
-def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
+def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
     # If the total house only has one room, no need for internal doors
-    if totalRooms == 1:
-        return
+    if totalRooms <= 1:
+        return True
 
     grouped_candidates = group_door_candidates(floorplan)
+    if not grouped_candidates:
+        return False
 
-    # Initial door placements, makes sure that every rooms are connected once
+    # Start with one door per room pair.
     for room_pair, placements in grouped_candidates.items():
         print("room_pair:", room_pair, "placements:", placements)
-        coordinates, room_a, room_b = random.choice(placements)
-        x, z = coordinates
-        floorplan.set_cell(x, z, floorplan.DOOR)
-        grouped_candidates[room_pair].remove((coordinates, room_a, room_b))
-
-    # Add extra doors and randomly choose any from grouped_candidates
-
-    doorExtras = random.randint(1, totalRooms - 1)
-    for _ in range(doorExtras):
-        room_pair, placements = random.choice(list(grouped_candidates.items()))
-        if len(placements) == 0:
-            continue
-        coordinates, room_a, room_b = random.choice(placements)
-        x, z = coordinates
-        floorplan.set_cell(x, z, floorplan.DOOR)
-        grouped_candidates[room_pair].remove((coordinates, room_a, room_b))
+        candidate = random.choice(placements)
+        (x, z), _, _ = candidate
+        floorplan.set_door(x, z, _candidate_axis(floorplan, candidate))
 
     # Final check of all doors and add walls if necessary
-    for x in range(1, floorplan.width - 1):
-        for z in range(1, floorplan.length - 1):
-
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
             if floorplan.get_cell(x, z) == floorplan.DOOR:
-                left = floorplan.get_cell(x - 1, z)
-                right = floorplan.get_cell(x + 1, z)
-                above = floorplan.get_cell(x, z - 1)
-                below = floorplan.get_cell(x, z + 1)
+                left = _cell_or_wall(floorplan, x - 1, z)
+                right = _cell_or_wall(floorplan, x + 1, z)
+                above = _cell_or_wall(floorplan, x, z - 1)
+                below = _cell_or_wall(floorplan, x, z + 1)
 
                 # If left and right are rooms, check above and below for walls and doors
                 if (
@@ -446,12 +416,12 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
                     if isinstance(above, int) and (
                         above == floorplan.WALL or above == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x, z + 1, floorplan.WALL)
+                        _put_wall(floorplan, x, z + 1)
 
                     if isinstance(below, int) and (
                         below == floorplan.WALL or below == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x, z - 1, floorplan.WALL)
+                        _put_wall(floorplan, x, z - 1)
                 # If above and below are rooms, check left and right for walls and doors
                 if (
                     isinstance(above, int)
@@ -459,13 +429,91 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
                     and isinstance(below, int)
                     and below >= 0
                 ):
-
                     if isinstance(left, int) and (
                         left == floorplan.WALL or left == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x + 1, z, floorplan.WALL)
+                        _put_wall(floorplan, x + 1, z)
 
                     if isinstance(right, int) and (
                         right == floorplan.WALL or right == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x - 1, z, floorplan.WALL)
+                        _put_wall(floorplan, x - 1, z)
+
+    return True
+
+
+def _candidate_axis(floorplan, candidate):
+    (x, z), room_a, room_b = candidate
+    if (
+        _cell_or_wall(floorplan, x - 1, z) == room_a
+        and _cell_or_wall(floorplan, x + 1, z) == room_b
+    ):
+        return (1, 0)
+    return (0, 1)
+
+
+def _door_pair_candidates(floorplan):
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
+            if floorplan.get_cell(x, z) != floorplan.WALL:
+                continue
+            for dx, dz in ((1, 0), (0, 1)):
+                next_cell = (x + dx, z + dz)
+                before = _cell_or_wall(floorplan, x - dx, z - dz)
+                after = _cell_or_wall(floorplan, x + 2 * dx, z + 2 * dz)
+                if (
+                    _cell_or_wall(floorplan, *next_cell) == floorplan.WALL
+                    and is_room(before)
+                    and is_room(after)
+                    and before != after
+                ):
+                    yield ((x, z), next_cell), (dx, dz)
+
+
+def _try_door_opening(floorplan, door_cells, axis, entrance_cell):
+    saved_flanks = []
+    for x, z in door_cells:
+        if floorplan.get_cell(x, z) != floorplan.WALL:
+            return False
+        frame = [
+            (fx, fz, _cell_or_wall(floorplan, fx, fz))
+            for fx, fz in _door_flanks(x, z, axis)
+        ]
+        if not any(cell == floorplan.WALL for _, _, cell in frame):
+            return False
+        if any(cell == floorplan.DOOR for _, _, cell in frame):
+            return False
+        saved_flanks.extend(entry for entry in frame if entry[2] != floorplan.WALL)
+
+    for x, z in door_cells:
+        floorplan.set_door(x, z, axis)
+    for fx, fz, _ in saved_flanks:
+        floorplan.set_cell(fx, fz, floorplan.WALL)
+
+    if (
+        is_room(floorplan.get_cell(*entrance_cell))
+        and all_reachable(floorplan, entrance_cell)
+    ):
+        return True
+
+    for x, z in door_cells:
+        floorplan.set_cell(x, z, floorplan.WALL)
+    for fx, fz, value in saved_flanks:
+        floorplan.set_cell(fx, fz, value)
+    return False
+
+
+def add_extra_doors(floorplan, entrance_cell):
+    """Add single doors and aligned door pairs to a connected floorplan."""
+    while True:
+        candidates = [
+            ((candidate[0],), _candidate_axis(floorplan, candidate))
+            for candidate in get_door_candidates(floorplan)
+        ]
+        candidates.extend(_door_pair_candidates(floorplan))
+        random.shuffle(candidates)
+        for door_cells, axis in candidates:
+            if _try_door_opening(floorplan, door_cells, axis, entrance_cell):
+                break
+        else:
+            return

@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "10x10x4 building",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/mainLogic.py",
+      "cwd": "${workspaceFolder}",
+      "args": ["10", "10", "--debug", "--height", "4"],
+      "console": "integratedTerminal"
+    }
+  ]
+}

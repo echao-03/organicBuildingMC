@@ -8,8 +8,9 @@ class Building:
     Walls are keyed by local (x, z) coordinates for interior and exterior walls.
     """
 
-    def __init__(self, origin: tuple[int, int, int], width: int,
-                 length: int, height: int) -> None:
+    def __init__(
+        self, origin: tuple[int, int, int], width: int, length: int, height: int
+    ) -> None:
         if width <= 0 or length <= 0 or height <= 0:
             raise ValueError("Building dimensions must be positive")
 
@@ -27,5 +28,5 @@ class Building:
         self.wall_generation_history: dict[
             str, list[tuple[list[list[int]], int | None]]
         ] = {}
-        # Obtain coordinates of the external door, and the coordinates outside to determine where the door faces 
+        # Obtain coordinates of the external door, and the coordinates outside to determine where the door faces
         self.external_door: tuple[tuple[int, int], tuple[int, int]] | None = None
