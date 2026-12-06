@@ -7,8 +7,9 @@ from helperFunc import (
     initPlacement,
     growRooms,
     internWallPlacement,
-    get_door_candidates,
     internDoorPlacement,
+    choose_entrance,
+    all_reachable,
     externWallPlacements,
 )
 from models import Building
@@ -51,15 +52,26 @@ def main(args=None):
         x, y, z = target.position if hasattr(target, "position") else target[0]
         origin = (x - options.width // 2, y + 2, z - options.length // 2)
 
-    building = Building(origin, options.width, options.length, options.height)
     totalRooms = round((options.length * options.width) ** (1 / 3))
-    placed_rooms = initPlacement(building.floorplan, totalRooms)
-    growRooms(building.floorplan, showGrowth=options.debug)
+    for _ in range(20):
+        building = Building(origin, options.width, options.length, options.height)
+        floorplan = building.floorplan
+        placed_rooms = initPlacement(floorplan, totalRooms)
+        growRooms(floorplan, showGrowth=options.debug)
+        internWallPlacement(floorplan)
 
-    internWallPlacement(building.floorplan)
+        if not internDoorPlacement(floorplan, placed_rooms):
+            continue
 
-    internDoorPlacement(building.floorplan, placed_rooms)
-    externWallPlacements(building)
+        entrance = choose_entrance(floorplan)
+        if entrance is None or not all_reachable(floorplan, entrance[0]):
+            continue
+
+        building.external_door = entrance
+        externWallPlacements(building)
+        break
+    else:
+        parser.error("Could not generate a connected floorplan after 20 attempts")
 
     if options.debug:
         pretty_print_floorplan(building.floorplan)

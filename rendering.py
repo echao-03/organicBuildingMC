@@ -5,11 +5,14 @@ def _door_facing(building: Building, x: int, z: int) -> str:
     """Face across the wall; ambiguous layouts default to north."""
 
     def is_wall(nx: int, nz: int) -> bool:
+        if (nx, nz) in building.wall_columns:
+            return True
         if not (0 <= nx < building.width and 0 <= nz < building.length):
             return False
-        return (nx, nz) in building.wall_columns or building.floorplan.get_cell(
-            nx, nz
-        ) in (Floorplan.WALL, Floorplan.DOOR)
+        return building.floorplan.get_cell(nx, nz) in (
+            Floorplan.WALL,
+            Floorplan.DOOR,
+        )
 
     along_x = sum(is_wall(nx, z) for nx in (x - 1, x + 1))
     along_z = sum(is_wall(x, nz) for nz in (z - 1, z + 1))

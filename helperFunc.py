@@ -1,3 +1,4 @@
+from math import floor
 import random
 from types import CellType
 from typing import TYPE_CHECKING
@@ -226,47 +227,84 @@ def externWallPlacements(building: "Building") -> None:
     for offset, column in enumerate(east_wall):
         building.wall_columns[(width, offset)] = column
 
-    # If door is already implemented, then continue
-    if building.external_door is not None:
-        inside, outside = building.external_door
-    # Randomly choose which side to install a door
-    else:
-        side, offset = random.choice(
-            [("north", x) for x in range(width)]
-            + [("south", x) for x in range(width)]
-            + [("west", z) for z in range(length)]
-            + [("east", z) for z in range(length)]
-        )
-        if side == "north":
-            inside, outside = (offset, 0), (offset, -1)
-        elif side == "south":
-            inside, outside = (offset, length - 1), (offset, length)
-        elif side == "west":
-            inside, outside = (0, offset), (-1, offset)
-        else:
-            inside, outside = (width - 1, offset), (width, offset)
-
-    building.external_door = (inside, outside)
+    if building.external_door is None:
+        building.external_door = choose_entrance(building.floorplan)
 
 
 def is_room(value) -> bool:
     return isinstance(value, int) and value >= 0
 
 
+def _cell_or_wall(floorplan, x, z):
+    if 0 <= x < floorplan.width and 0 <= z < floorplan.length:
+        return floorplan.get_cell(x, z)
+    return floorplan.WALL
+
+
+def _put_wall(floorplan, x, z):
+    if _cell_or_wall(floorplan, x, z) != floorplan.WALL:
+        floorplan.set_cell(x, z, floorplan.WALL)
+
+
+def choose_entrance(floorplan):
+    width, length = floorplan.width, floorplan.length
+    pairs = (
+        [((x, 0), (x, -1)) for x in range(width)]
+        + [((x, length - 1), (x, length)) for x in range(width)]
+        + [((0, z), (-1, z)) for z in range(length)]
+        + [((width - 1, z), (width, z)) for z in range(length)]
+    )
+    candidates = [pair for pair in pairs if is_room(floorplan.get_cell(*pair[0]))]
+    return random.choice(candidates) if candidates else None
+
+
+def _has_door_passage(floorplan, x, z):
+    left = _cell_or_wall(floorplan, x - 1, z)
+    right = _cell_or_wall(floorplan, x + 1, z)
+    north = _cell_or_wall(floorplan, x, z - 1)
+    south = _cell_or_wall(floorplan, x, z + 1)
+    wall = floorplan.WALL
+    return (is_room(left) and is_room(right) and north == south == wall) or (
+        is_room(north) and is_room(south) and left == right == wall
+    )
+
+
+def all_reachable(floorplan, start):
+    walkable = set()
+    for x, column in enumerate(floorplan.cells):
+        for z, cell in enumerate(column):
+            if cell == floorplan.DOOR and not _has_door_passage(floorplan, x, z):
+                return False
+            if is_room(cell) or cell == floorplan.DOOR:
+                walkable.add((x, z))
+
+    if start not in walkable:
+        return False
+
+    seen = {start}
+    pending = [start]
+    while pending:
+        x, z = pending.pop()
+        for neighbor in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+            if neighbor in walkable and neighbor not in seen:
+                seen.add(neighbor)
+                pending.append(neighbor)
+    return seen == walkable
+
+
 def get_door_candidates(floorplan: "Floorplan"):
     candidates = []
 
-    for x in range(1, floorplan.width - 1):
-        for z in range(1, floorplan.length - 1):
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
             if floorplan.get_cell(x, z) != floorplan.WALL:
                 continue
 
-            # Door dividing rooms left/right.
-            left = floorplan.get_cell(x - 1, z)
-            right = floorplan.get_cell(x + 1, z)
+            left = _cell_or_wall(floorplan, x - 1, z)
+            right = _cell_or_wall(floorplan, x + 1, z)
             side_walls = (
-                floorplan.get_cell(x, z - 1),
-                floorplan.get_cell(x, z + 1),
+                _cell_or_wall(floorplan, x, z - 1),
+                _cell_or_wall(floorplan, x, z + 1),
             )
 
             if (
@@ -280,11 +318,11 @@ def get_door_candidates(floorplan: "Floorplan"):
                 candidates.append(((x, z), left, right))
 
             # Door dividing rooms up/down.
-            above = floorplan.get_cell(x, z - 1)
-            below = floorplan.get_cell(x, z + 1)
+            above = _cell_or_wall(floorplan, x, z - 1)
+            below = _cell_or_wall(floorplan, x, z + 1)
             side_walls = (
-                floorplan.get_cell(x - 1, z),
-                floorplan.get_cell(x + 1, z),
+                _cell_or_wall(floorplan, x - 1, z),
+                _cell_or_wall(floorplan, x + 1, z),
             )
 
             if (
@@ -328,12 +366,14 @@ def group_door_candidates(floorplan: "Floorplan"):
     return grouped
 
 
-def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
+def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> bool:
     # If the total house only has one room, no need for internal doors
-    if totalRooms == 1:
-        return
+    if totalRooms <= 1:
+        return True
 
     grouped_candidates = group_door_candidates(floorplan)
+    if not grouped_candidates:
+        return False
 
     # Initial door placements, makes sure that every rooms are connected once
     for room_pair, placements in grouped_candidates.items():
@@ -356,13 +396,13 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
         grouped_candidates[room_pair].remove((coordinates, room_a, room_b))
 
     # Final check of all doors and add walls if necessary
-    for x in range(1, floorplan.width - 1):
-        for z in range(1, floorplan.length - 1):
+    for x in range(floorplan.width):
+        for z in range(floorplan.length):
             if floorplan.get_cell(x, z) == floorplan.DOOR:
-                left = floorplan.get_cell(x - 1, z)
-                right = floorplan.get_cell(x + 1, z)
-                above = floorplan.get_cell(x, z - 1)
-                below = floorplan.get_cell(x, z + 1)
+                left = _cell_or_wall(floorplan, x - 1, z)
+                right = _cell_or_wall(floorplan, x + 1, z)
+                above = _cell_or_wall(floorplan, x, z - 1)
+                below = _cell_or_wall(floorplan, x, z + 1)
 
                 # If left and right are rooms, check above and below for walls and doors
                 if (
@@ -374,12 +414,12 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
                     if isinstance(above, int) and (
                         above == floorplan.WALL or above == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x, z + 1, floorplan.WALL)
+                        _put_wall(floorplan, x, z + 1)
 
                     if isinstance(below, int) and (
                         below == floorplan.WALL or below == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x, z - 1, floorplan.WALL)
+                        _put_wall(floorplan, x, z - 1)
                 # If above and below are rooms, check left and right for walls and doors
                 if (
                     isinstance(above, int)
@@ -390,9 +430,11 @@ def internDoorPlacement(floorplan: "Floorplan", totalRooms: int) -> None:
                     if isinstance(left, int) and (
                         left == floorplan.WALL or left == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x + 1, z, floorplan.WALL)
+                        _put_wall(floorplan, x + 1, z)
 
                     if isinstance(right, int) and (
                         right == floorplan.WALL or right == floorplan.DOOR
                     ):
-                        floorplan.set_cell(x - 1, z, floorplan.WALL)
+                        _put_wall(floorplan, x - 1, z)
+
+    return True
