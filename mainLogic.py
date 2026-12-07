@@ -1,6 +1,8 @@
 """Generate room seeds, then render them in Minecraft or locally."""
 
 import argparse
+from contextlib import redirect_stdout
+from io import StringIO
 import random
 
 from helperFunc import (
@@ -22,6 +24,20 @@ from rendering import (
 )
 
 
+def _benchmark_metrics(floorplan, external_door):
+    room_sizes = {}
+    door_count = 0
+    for column in floorplan.cells:
+        for cell in column:
+            if is_room(cell):
+                room_sizes[cell] = room_sizes.get(cell, 0) + 1
+            elif cell == floorplan.DOOR:
+                door_count += 1
+
+    door_count += external_door is not None
+    return sum(room_sizes.values()), len(room_sizes), door_count
+
+
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("length", type=int)
@@ -36,6 +52,14 @@ def main(args=None):
         "--show-growth",
         action="store_true",
         help="Print every exterior-wall glass generation round",
+    )
+    parser.add_argument(
+        "--benchmark-metrics",
+        action="store_true",
+        help="Print machine-readable floorplan metrics for benchmark aggregation",
+    )
+    parser.add_argument(
+        "--benchmark-quiet", action="store_true", help=argparse.SUPPRESS
     )
     options = parser.parse_args(args)
     if options.show_growth:
@@ -75,10 +99,17 @@ def main(args=None):
         if options.rooms is not None and placed_rooms != target_rooms:
             continue
 
-        growRooms(floorplan, showGrowth=options.debug)
+        growRooms(
+            floorplan, showGrowth=options.debug and not options.benchmark_quiet
+        )
         internWallPlacement(floorplan)
 
-        if not internDoorPlacement(floorplan, placed_rooms):
+        if options.benchmark_quiet:
+            with redirect_stdout(StringIO()):
+                doors_placed = internDoorPlacement(floorplan, placed_rooms)
+        else:
+            doors_placed = internDoorPlacement(floorplan, placed_rooms)
+        if not doors_placed:
             continue
 
         entrance = choose_entrance(floorplan)
@@ -105,11 +136,21 @@ def main(args=None):
         parser.error("Could not generate a connected floorplan after 20 attempts")
 
     if options.debug:
-        pretty_print_floorplan(building.floorplan)
-        print()
-        pretty_print_building(building, show_growth=options.show_growth)
+        if not options.benchmark_quiet:
+            pretty_print_floorplan(building.floorplan)
+            print()
+            pretty_print_building(building, show_growth=options.show_growth)
     else:
         render_minecraft(building)
+
+    if options.benchmark_metrics:
+        room_cells, room_count, door_count = _benchmark_metrics(
+            floorplan, building.external_door
+        )
+        print(
+            "BENCHMARK_METRICS "
+            f"room_cells={room_cells} rooms={room_count} doors={door_count}"
+        )
 
 
 if __name__ == "__main__":

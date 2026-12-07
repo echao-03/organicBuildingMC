@@ -26,7 +26,9 @@ bash benchmark.sh large 2 2 20 1000
 Arguments are the case (`all`, `small`, `skinny`, or `large`), how many runs to
 print per case, how many to save per case, how many to generate per case, and
 the starting seed. The defaults are `all 0 0 1000 0`. The terminal always shows
-the case summaries.
+the case summaries, including average room size in floorplan cells and average
+door count per successful building. Door counts include the exterior entrance;
+room size is averaged over all rooms in successful runs.
 
 Every run uses debug mode and four-block-high walls. A positive save count
 creates a timestamped folder under `output/benchmarks/` with a summary and
