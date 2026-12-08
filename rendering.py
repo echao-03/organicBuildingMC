@@ -42,6 +42,25 @@ def _external_door_facing(building: Building, x: int, z: int) -> str | None:
         return _external_door_facing(building, *outside)
     return None
 
+
+def _external_stair(building: Building) -> tuple[int, int, str] | None:
+    if building.external_door is None:
+        return None
+    _, (door_x, door_z) = building.external_door
+    facing = _external_door_facing(building, door_x, door_z)
+    if facing is None:
+        return None
+
+    facing_offsets = {
+        "north": (0, -1),
+        "south": (0, 1),
+        "east": (1, 0),
+        "west": (-1, 0),
+    }
+    facing_x, facing_z = facing_offsets[facing]
+    return door_x - facing_x, door_z - facing_z, facing
+
+
 def _block_at(building: Building, x: int, y: int, z: int) -> str:
 
 
@@ -114,6 +133,19 @@ def render_minecraft(building: Building) -> None:
             ms.execute(
                 f"setblock {origin_x + x} {origin_y + y} {origin_z + z} minecraft:{block}"
             )
+        stair = _external_stair(building)
+        if stair is not None:
+            stair_x, stair_z, facing = stair
+            for y in range(building.height):
+                ms.execute(
+                    f"setblock {origin_x + stair_x} {origin_y + y} "
+                    f"{origin_z + stair_z} minecraft:air"
+                )
+            ms.execute(
+                f"setblock {origin_x + stair_x} {origin_y - 1} "
+                f"{origin_z + stair_z} minecraft:spruce_stairs"
+                f"[facing={facing},half=bottom,shape=straight,waterlogged=false]"
+            )
 
 
 def pretty_print_building(
@@ -141,6 +173,12 @@ def pretty_print_building(
             )
         print()
     print("Legend: . = air, F = foundation, W = wood, G = glass, D = door")
+    stair = _external_stair(building)
+    if stair is not None:
+        x, z, facing = stair
+        print(
+            f"Exterior spruce stair: local ({x}, -1, {z}), facing {facing}"
+        )
 
     # If true, records each round of growth for each wall
     # Can be used to check how the blocks move for each generation

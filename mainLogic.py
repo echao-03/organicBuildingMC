@@ -157,8 +157,6 @@ def main(args=None):
     target_rooms = options.rooms
     if target_rooms is None:
         target_rooms = round((options.length * options.width) ** (1 / 3))
-        
-    
     
     building = Building(origin, options.width, options.length, options.height)
     floorplan = building.floorplan

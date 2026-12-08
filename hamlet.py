@@ -51,6 +51,7 @@ def _next_origin(
     if not buildings:
         return (anchor[0] - width // 2, anchor[1], anchor[2] - length // 2)
 
+    # Obtain total radius of all buildings and max coordinates based on anchor tup
     search_radius = max(
         max(
             abs(building.origin[0] - anchor[0])
@@ -64,6 +65,7 @@ def _next_origin(
     ) + MAX_HOUSE_SIZE + MAX_HOUSE_GAP + 2 * EXTERIOR_WALL_MARGIN
 
     for radius in range(search_radius + 1):
+        # Obtain suitable candidates for next house generation
         candidates = [
             (anchor[0] + dx, anchor[1], anchor[2] + dz)
             for dx in range(-radius, radius + 1)
@@ -92,6 +94,7 @@ def _next_origin(
 
 def generate_hamlet(
     house_count: int,
+    # Anchor represents origin, where the current block the user is pointing at
     anchor: tuple[int, int, int],
     options: argparse.Namespace,
     parser: argparse.ArgumentParser,
@@ -99,6 +102,7 @@ def generate_hamlet(
     """Generate houses around anchor, keeping their footprints separated."""
     buildings = []
     for _ in range(house_count):
+        # Obtain a random integer between MIN_HOUSE_SIZE and MAX_HOUSE_SIZE for the width and length of the current house gen
         width = random.randint(MIN_HOUSE_SIZE, MAX_HOUSE_SIZE)
         length = random.randint(MIN_HOUSE_SIZE, MAX_HOUSE_SIZE)
         if options.rooms is not None and options.rooms * 4 > width * length:
