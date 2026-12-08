@@ -21,6 +21,40 @@ from rendering import (
     pretty_print_floorplan,
 )
 
+def generateHouse(options, placed_rooms, floorplan, target_rooms, building, parser):
+    for _ in range(20):
+            
+        if options.rooms is not None and placed_rooms != target_rooms:
+            continue
+
+        growRooms(floorplan, showGrowth=options.debug)
+        internWallPlacement(floorplan)
+
+        if not internDoorPlacement(floorplan, placed_rooms):
+            continue
+
+        entrance = choose_entrance(floorplan)
+        if entrance is None or not all_reachable(floorplan, entrance[0]):
+            continue
+
+        add_extra_doors(floorplan, entrance[0])
+        if options.rooms is not None:
+            room_ids = {
+                cell for column in floorplan.cells for cell in column if is_room(cell)
+            }
+            if len(room_ids) != target_rooms:
+                continue
+
+        building.external_door = entrance
+        externWallPlacements(building)
+        break
+    else:
+        if options.rooms is not None:
+            parser.error(
+                f"Could not generate a connected floorplan with {target_rooms} rooms "
+                "after 20 attempts"
+            )
+        parser.error("Could not generate a connected floorplan after 20 attempts")
 
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -67,42 +101,12 @@ def main(args=None):
     target_rooms = options.rooms
     if target_rooms is None:
         target_rooms = round((options.length * options.width) ** (1 / 3))
+    
+    building = Building(origin, options.width, options.length, options.height)
+    floorplan = building.floorplan
+    placed_rooms = initPlacement(floorplan, target_rooms)
 
-    for _ in range(20):
-        building = Building(origin, options.width, options.length, options.height)
-        floorplan = building.floorplan
-        placed_rooms = initPlacement(floorplan, target_rooms)
-        if options.rooms is not None and placed_rooms != target_rooms:
-            continue
-
-        growRooms(floorplan, showGrowth=options.debug)
-        internWallPlacement(floorplan)
-
-        if not internDoorPlacement(floorplan, placed_rooms):
-            continue
-
-        entrance = choose_entrance(floorplan)
-        if entrance is None or not all_reachable(floorplan, entrance[0]):
-            continue
-
-        add_extra_doors(floorplan, entrance[0])
-        if options.rooms is not None:
-            room_ids = {
-                cell for column in floorplan.cells for cell in column if is_room(cell)
-            }
-            if len(room_ids) != target_rooms:
-                continue
-
-        building.external_door = entrance
-        externWallPlacements(building)
-        break
-    else:
-        if options.rooms is not None:
-            parser.error(
-                f"Could not generate a connected floorplan with {target_rooms} rooms "
-                "after 20 attempts"
-            )
-        parser.error("Could not generate a connected floorplan after 20 attempts")
+    generateHouse(options, placed_rooms, floorplan, target_rooms, building, parser)
 
     if options.debug:
         pretty_print_floorplan(building.floorplan)
